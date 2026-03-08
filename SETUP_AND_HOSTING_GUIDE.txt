@@ -1,0 +1,316 @@
+# RouteOps Supply Chain AI — Complete Setup & Hosting Guide
+# For Java/SQL developers
+
+==============================================================
+## PROJECT STRUCTURE
+==============================================================
+
+route-optimizer/
+├── frontend/                    ← React + Vite app
+│   ├── src/
+│   │   ├── App.jsx              ← Main app with layout
+│   │   ├── styles.css           ← All styles
+│   │   ├── components/
+│   │   │   ├── MapView.jsx      ← Leaflet map with routes + zones
+│   │   │   ├── ChatBot.jsx      ← Claude AI chatbot
+│   │   │   ├── RoutePanel.jsx   ← Route list sidebar
+│   │   │   └── StatusBar.jsx    ← Live threat status
+│   ├── index.html
+│   ├── package.json
+│   └── vite.config.js
+│
+├── backend/                     ← Spring Boot app (your Java!)
+│   ├── pom.xml
+│   └── src/main/
+│       ├── java/com/routeoptimizer/
+│       │   ├── RouteOptimizerApplication.java
+│       │   ├── controller/
+│       │   │   ├── RouteController.java    ← GET /api/v1/routes
+│       │   │   └── AiChatController.java   ← POST /api/v1/ai/chat
+│       │   ├── service/
+│       │   │   ├── RouteService.java
+│       │   │   └── ClaudeAiService.java    ← Calls Claude API
+│       │   ├── model/
+│       │   │   ├── SupplyRoute.java
+│       │   │   └── ConflictZone.java
+│       │   ├── repository/
+│       │   │   ├── SupplyRouteRepository.java
+│       │   │   └── ConflictZoneRepository.java
+│       │   ├── dto/RouteDto.java
+│       │   └── config/
+│       │       ├── CorsConfig.java
+│       │       └── DataSeeder.java          ← Auto-seeds dummy data
+│       └── resources/
+│           ├── application.properties       ← H2 for local dev
+│           ├── application-prod.properties  ← PostgreSQL for prod
+│           └── schema.sql                   ← PostgreSQL DDL + seed
+
+==============================================================
+## STEP 1: PREREQUISITES
+==============================================================
+
+Install these tools:
+- Java 17+         → https://adoptium.net
+- Maven 3.8+       → https://maven.apache.org/download.cgi
+- Node.js 18+      → https://nodejs.org
+- Git              → https://git-scm.com
+
+Verify:
+  java -version
+  mvn -version
+  node -version
+  npm -version
+
+
+==============================================================
+## STEP 2: GET YOUR API KEY
+==============================================================
+
+1. Go to https://console.anthropic.com
+2. Sign up / log in
+3. Click "API Keys" → "Create Key"
+4. Copy your key (starts with sk-ant-...)
+5. Save it — you'll need it in Step 4
+
+
+==============================================================
+## STEP 3: RUN THE FRONTEND LOCALLY
+==============================================================
+
+cd route-optimizer/frontend
+npm install
+npm run dev
+
+→ Opens at http://localhost:3000
+→ Uses Leaflet maps via CDN (no API key needed for maps)
+→ ChatBot calls Claude API directly from the browser
+
+NOTE: The frontend works standalone with the embedded dummy data.
+The Spring Boot backend adds persistence and server-side AI routing.
+
+
+==============================================================
+## STEP 4: RUN THE BACKEND LOCALLY
+==============================================================
+
+cd route-optimizer/backend
+
+# Set your API key (Windows PowerShell):
+$env:ANTHROPIC_API_KEY="sk-ant-your-key-here"
+
+# Set your API key (Mac/Linux):
+export ANTHROPIC_API_KEY="sk-ant-your-key-here"
+
+# Run the app:
+mvn spring-boot:run
+
+→ Backend starts at http://localhost:8080
+→ H2 in-memory database is auto-created
+→ Dummy data is auto-seeded by DataSeeder.java
+→ H2 Console at http://localhost:8080/h2-console
+  (JDBC URL: jdbc:h2:mem:routeopsdb, User: sa, Password: blank)
+
+Test the APIs:
+  GET  http://localhost:8080/api/v1/routes
+  GET  http://localhost:8080/api/v1/conflict-zones
+  GET  http://localhost:8080/api/v1/routes/safe?maxRisk=20
+  POST http://localhost:8080/api/v1/ai/chat
+       Body: {"messages":[{"role":"user","content":"What's the safest route?"}]}
+
+
+==============================================================
+## STEP 5: DEPLOY FRONTEND → VERCEL (FREE)
+==============================================================
+
+1. Push your code to GitHub:
+   git init
+   git add .
+   git commit -m "Initial commit"
+   git remote add origin https://github.com/YOUR-USER/route-optimizer
+   git push -u origin main
+
+2. Go to https://vercel.com → Sign in with GitHub
+
+3. Click "New Project" → Import your GitHub repo
+
+4. Configure:
+   - Root Directory: frontend
+   - Framework Preset: Vite
+   - Build Command: npm run build
+   - Output Directory: dist
+
+5. Add Environment Variable:
+   Name:  VITE_API_URL
+   Value: https://your-backend.railway.app   (from Step 6)
+
+6. Click Deploy → Your app is live in ~60 seconds!
+
+URL: https://route-optimizer-YOUR-USER.vercel.app
+
+
+==============================================================
+## STEP 6: DEPLOY BACKEND → RAILWAY (FREE TIER)
+==============================================================
+
+1. Go to https://railway.app → Sign in with GitHub
+
+2. Click "New Project" → "Deploy from GitHub repo"
+
+3. Select your repo → Set Root Directory to: backend
+
+4. Railway auto-detects Maven — no config needed!
+
+5. Add these Environment Variables in Railway dashboard:
+   ANTHROPIC_API_KEY = sk-ant-your-key-here
+   SPRING_PROFILES_ACTIVE = prod
+
+6. Add PostgreSQL:
+   - In your Railway project, click "+ New" → "Database" → "PostgreSQL"
+   - Railway auto-injects DATABASE_URL into your app
+   - Update application-prod.properties to use ${DATABASE_URL}
+
+7. Click Deploy → Your backend is live!
+
+URL: https://route-optimizer-backend.up.railway.app
+
+8. Run schema.sql on your Railway PostgreSQL:
+   - In Railway, click your PostgreSQL service
+   - Click "Connect" tab → copy the connection string
+   - Use any SQL client (DBeaver, TablePlus) or Railway's query tool
+   - Paste contents of backend/src/main/resources/schema.sql
+
+
+==============================================================
+## STEP 7: CONNECT FRONTEND TO BACKEND
+==============================================================
+
+In frontend/src/components/ChatBot.jsx, you can switch from
+calling Claude directly to calling your Spring backend:
+
+// Change this:
+const response = await fetch("https://api.anthropic.com/v1/messages", {...})
+
+// To this (calls your Spring Boot backend):
+const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8080';
+const response = await fetch(`${API_URL}/api/v1/ai/chat`, {
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify({ messages })
+});
+const data = await response.json();
+const reply = data.reply;
+
+
+==============================================================
+## API REFERENCE
+==============================================================
+
+GET  /api/v1/routes
+  → All active routes sorted by risk score (safest first)
+
+GET  /api/v1/routes/safe?maxRisk=30
+  → Routes with risk score ≤ maxRisk
+
+GET  /api/v1/conflict-zones
+  → All active conflict zones
+
+GET  /api/v1/health
+  → Health check
+
+POST /api/v1/ai/chat
+  Body: {
+    "messages": [
+      {"role": "user", "content": "What is the safest route to Singapore?"}
+    ]
+  }
+  Response: {
+    "reply": "Based on current data...",
+    "model": "claude-sonnet-4-20250514",
+    "responseTimeMs": 842
+  }
+
+
+==============================================================
+## DATABASE SCHEMA (PostgreSQL)
+==============================================================
+
+supply_routes
+  id, name, origin, destination,
+  origin_lat, origin_lng, dest_lat, dest_lng,
+  waypoints_json (TEXT - JSON array of [lat,lng] pairs),
+  status (safe/caution/blocked),
+  risk_score (0-100),
+  distance, estimated_time, transport_mode,
+  avoids_zones (comma-separated zone names),
+  is_active, created_at, updated_at
+
+conflict_zones
+  id, name, latitude, longitude,
+  severity (low/medium/high/critical),
+  radius_km, description,
+  is_active, reported_at, updated_at
+
+
+==============================================================
+## TECH STACK SUMMARY & RATIONALE
+==============================================================
+
+FRONTEND: React + Vite
+  ✓ Fast development, component reuse, huge ecosystem
+  ✓ Vite = instant hot reload (much faster than Create React App)
+  ✓ You can hire for it easily
+
+MAPS: Leaflet.js (via CDN)
+  ✓ Open source, no API key, no billing
+  ✓ Best OSS map library, excellent dark tile support
+  ✓ Loads via CDN so zero bundle size impact
+
+AI MODEL: Claude (Anthropic)
+  ✓ Best conversational AI for complex analysis
+  ✓ Simple REST API — easy Java WebClient integration
+  ✓ Can inject live DB data as context in system prompt
+
+BACKEND: Spring Boot 3 (Java 17)
+  ✓ Your expertise! No learning curve
+  ✓ JPA makes SQL easy — entities map directly to tables
+  ✓ WebClient for async Claude API calls
+  ✓ Production-grade from day one
+
+DATABASE (local): H2 in-memory
+  ✓ Zero setup for development
+  ✓ Auto-seeded with dummy data
+  ✓ Web console at /h2-console
+
+DATABASE (prod): PostgreSQL
+  ✓ Industry standard, your SQL expertise applies directly
+  ✓ Free tier on Railway
+  ✓ PostGIS extension available for future geospatial queries
+
+HOSTING: Vercel (frontend) + Railway (backend)
+  ✓ Both have generous free tiers
+  ✓ Auto-deploy from GitHub on every push
+  ✓ Zero DevOps — no Nginx, no Docker required
+  ✓ HTTPS included automatically
+
+
+==============================================================
+## QUICK TROUBLESHOOTING
+==============================================================
+
+Q: Map not loading?
+A: Check browser console — Leaflet loads via CDN in index.html
+
+Q: ChatBot says "Connection interrupted"?
+A: Check ANTHROPIC_API_KEY is set correctly
+
+Q: CORS errors?
+A: Update cors.allowed-origins in application.properties
+   to include your Vercel URL
+
+Q: H2 console not loading?
+A: Go to http://localhost:8080/h2-console
+   JDBC URL: jdbc:h2:mem:routeopsdb
+   Username: sa | Password: (blank)
+
+Q: Railway build failing?
+A: Ensure Root Directory is set to "backend" in Railway settings
